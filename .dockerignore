@@ -1,0 +1,6 @@
+.venv
+__pycache__
+.pytest_cache
+downloads
+*.zip
+.DS_Store

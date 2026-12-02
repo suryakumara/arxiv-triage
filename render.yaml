@@ -1,0 +1,17 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Render sets PORT itself; the app then listens on 0.0.0.0:$PORT with reload off.
+services:
+  - type: web
+    name: arxiv-triage
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: BROWSER_DOWNLOADS
+        value: "1"
+      - key: DOWNLOAD_DIR
+        value: /tmp/downloads
