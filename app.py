@@ -50,6 +50,15 @@ CSS = """
   .q-tab-panels { background: transparent !important; }
   .q-drawer { background: transparent !important; }
   .q-header { backdrop-filter: blur(10px); }
+  .marquee { flex: 1; min-width: 0; overflow: hidden; border-radius: 999px; padding: 6px 0;
+             mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+  .body--dark  .marquee { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); }
+  .body--light .marquee { background: rgba(255,255,255,.8);  border: 1px solid rgba(15,23,42,.08); }
+  .marquee-track { display: flex; width: max-content; animation: marquee 22s linear infinite; }
+  .marquee:hover .marquee-track { animation-play-state: paused; }
+  .marquee-item { white-space: nowrap; padding: 0 2rem; font-size: .85rem; font-weight: 700; }
+  @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) { .marquee-track { animation: none; } }
 </style>
 """
 
@@ -318,9 +327,11 @@ def main_page() -> None:
     with ui.header().classes("bg-transparent items-center px-6 pt-4 pb-2 gap-2"):
         ui.button(icon="menu", on_click=lambda: drawer.run_method("toggle")).props("flat round").classes("text-inherit")
         page_title = ui.label("Search").classes("text-2xl font-extrabold")
-        ui.space()
-        ui.label("Stakeholder rules: max 30 per batch · topics not stored · alphabetical fallback") \
-            .classes("text-xs muted max-md:hidden")
+        credit = f"arXiv Triage  ·  Made by Group 4: {' · '.join(AUTHORS)}"
+        with ui.element("div").classes("marquee ml-4"):
+            with ui.element("div").classes("marquee-track"):
+                for _ in range(4):   # two identical halves -> seamless loop at -50%
+                    ui.label(credit).classes("marquee-item gradient-text")
 
     # ------------------------------------------------------------------ paper card
     def paper_card(item: ReadingQueueItem, session: SearchSession) -> None:
