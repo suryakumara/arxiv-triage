@@ -2,7 +2,7 @@
 
 A domain engine plus NiceGUI dashboard for searching arXiv, selecting papers and downloading their PDFs into one folder per search. It is built from the stakeholder interview; see `docs/Interview_Summary.pdf`.
 
-**System Analysis Practice 1 · Made by Group 4:** Nickholar, Sandrine, Jeffry Tan, Calvin.
+**System Analysis Practice 1 · Made by Group 4:** Nickholas, Sandrine, Jeffry Tan, Calvin, Surya Kumara.
 
 ## Quick start
 
