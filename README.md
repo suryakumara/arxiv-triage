@@ -2,6 +2,8 @@
 
 A domain engine plus NiceGUI dashboard for searching arXiv, selecting papers and downloading their PDFs into one folder per search. It is built from the stakeholder interview; see `docs/Interview_Summary.pdf`.
 
+**Made by Group 4:** Nickholar, Sandrine, Jeffry Tan, Calvin.
+
 ## Quick start
 
 Requires **Python 3.11 or newer** (NiceGUI 4 and `arxiv` need it). Check with `python3 --version`.
