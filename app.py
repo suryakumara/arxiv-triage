@@ -19,6 +19,7 @@ IS_CLOUD = "PORT" in os.environ          # Render, Hugging Face, Railway, Docker
 # When hosted, PDFs live on the server, so also send them to the visitor's browser by default.
 BROWSER_DOWNLOADS = os.environ.get("BROWSER_DOWNLOADS", "1" if IS_CLOUD else "0") == "1"
 AUTHORS = ["Nickholar", "Sandrine", "Jeffry Tan", "Calvin"]   # Group 4
+COURSE = "System Analysis Practice 1"
 SOURCES = {"arXiv API": ArxivApiSource, "Offline catalog": OfflineSource}
 CATEGORIES = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "cs.RO", "cs.CR", "cs.DC", "cs.SE", "eess.SP",
               "eess.SY", "stat.ML", "math.OC", "math.ST", "physics.comp-ph", "quant-ph", "q-bio.QM",
@@ -323,11 +324,12 @@ def main_page() -> None:
                     ui.icon("groups", size="1rem").classes("text-indigo-300")
                     ui.label("MADE BY GROUP 4").classes("text-[10px] tracking-widest muted")
                 ui.label(", ".join(AUTHORS)).classes("text-xs")
+                ui.label(COURSE).classes("text-[10px] muted")
 
     with ui.header().classes("bg-transparent items-center px-6 pt-4 pb-2 gap-2"):
         ui.button(icon="menu", on_click=lambda: drawer.run_method("toggle")).props("flat round").classes("text-inherit")
         page_title = ui.label("Search").classes("text-2xl font-extrabold")
-        credit = f"arXiv Triage  ·  Made by Group 4: {' · '.join(AUTHORS)}"
+        credit = f"arXiv Triage  ·  {COURSE}  ·  Made by Group 4: {' · '.join(AUTHORS)}"
         with ui.element("div").classes("marquee ml-4"):
             with ui.element("div").classes("marquee-track"):
                 for _ in range(4):   # two identical halves -> seamless loop at -50%
