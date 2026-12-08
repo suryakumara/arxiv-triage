@@ -20,6 +20,8 @@ IS_CLOUD = "PORT" in os.environ          # Render, Hugging Face, Railway, Docker
 BROWSER_DOWNLOADS = os.environ.get("BROWSER_DOWNLOADS", "1" if IS_CLOUD else "0") == "1"
 AUTHORS = ["Nickholas", "Sandrine", "Jeffry Tan", "Calvin", "Surya Kumara"]   # Group 4
 COURSE = "System Analysis Practice 1"
+SUPERVISOR = "Prof. Loke Kar Seng"
+LOGO_PATH = Path(__file__).parent / "ntust.png"
 SOURCES = {"arXiv API": ArxivApiSource, "Offline catalog": OfflineSource}
 CATEGORIES = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "cs.RO", "cs.CR", "cs.DC", "cs.SE", "eess.SP",
               "eess.SY", "stat.ML", "math.OC", "math.ST", "physics.comp-ph", "quant-ph", "q-bio.QM",
@@ -322,14 +324,17 @@ def main_page() -> None:
                 ui.label(", ".join(AUTHORS)).classes("text-xs")
                 ui.label(COURSE).classes("text-[10px] muted")
 
-    with ui.header().classes("bg-transparent items-center px-6 pt-4 pb-2 gap-2"):
+    with ui.header().classes("bg-transparent items-center px-6 pt-4 pb-2 gap-3"):
         ui.button(icon="menu", on_click=lambda: drawer.run_method("toggle")).props("flat round").classes("text-inherit")
-        page_title = ui.label("Search").classes("text-2xl font-bold")
-        credit = f"arXiv Triage  ·  {COURSE}  ·  Made by Group 4: {' · '.join(AUTHORS)}"
-        with ui.element("div").classes("marquee ml-4"):
+        if LOGO_PATH.exists():
+            ui.image(LOGO_PATH).classes("w-9 h-9 rounded-md object-contain shrink-0")
+        page_title = ui.label("Search").classes("text-2xl font-bold shrink-0")
+        credit = f"arXiv Triage  ·  {COURSE}  ·  Supervisor: {SUPERVISOR}  ·  Made by Group 4: {' · '.join(AUTHORS)}"
+        with ui.element("div").classes("marquee ml-2"):
             with ui.element("div").classes("marquee-track"):
                 for _ in range(4):   # two identical halves -> seamless loop at -50%
                     ui.label(credit).classes("marquee-item")
+        ui.label(f"Supervisor: {SUPERVISOR}").classes("text-xs muted hidden md:block shrink-0")
 
     # ------------------------------------------------------------------ paper card
     def paper_card(item: ReadingQueueItem, session: SearchSession) -> None:
