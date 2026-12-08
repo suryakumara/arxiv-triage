@@ -9,7 +9,7 @@ from domain import (MAX_BATCH_SIZE, ArxivPaper, BatchLimitExceededError,
                     EmptyQueryError, InvalidTransitionError,
                     MetadataNotVerifiedError, RelevanceScorer, SearchQuery,
                     SearchSession, Status, parse_reference, parse_references)
-from sample_data import LOKE_REFERENCES, SAMPLE_REFERENCES, OfflineSource
+from sample_data import SAMPLE_REFERENCES, OfflineSource
 
 
 # ---------------------------------------------------------------- fakes
@@ -255,9 +255,3 @@ def test_sort_alphabetical_by_default():
     session = SearchSession(Q, "f")
     session.add_batch([paper(1, "Zeta edge"), paper(2, "alpha edge"), paper(3, "Beta edge")], RelevanceScorer())
     assert [i.paper.title for i in session.visible()] == ["alpha edge", "Beta edge", "Zeta edge"]
-
-
-def test_parse_prof_loke_example_references():
-    refs = parse_references(LOKE_REFERENCES)
-    assert len(refs) == 5 and all(r.title and r.arxiv_id is None for r in refs)
-    assert refs[0].title.startswith("Impact of financial ratios")

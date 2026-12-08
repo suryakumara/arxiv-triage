@@ -133,13 +133,3 @@ SAMPLE_REFERENCES = """\
 [4] D. P. Kingma and J. Ba. Adam: A method for stochastic optimization. arXiv:1412.6980, 2014.
 [5] J. Smith, "A study of soil moisture sensors in tropical agriculture," Journal of Agri Tech, 2019.
 """
-
-# Five of Prof. Loke Kar Seng's most-cited first-author papers (Google Scholar profile "Loke KS"), IEEE style.
-# They were published at IEEE/conference venues, not on arXiv, so they also demo the "not found" path.
-LOKE_REFERENCES = """\
-[1] K. S. Loke, "Impact of financial ratios and technical analysis on stock price prediction using random forests," in 2017 International Conference on Computer and Drone Applications (IConDA), 2017, pp. 38-42.
-[2] K. S. Loke and O. C. Ann, "Food traceability and prevention of location fraud using blockchain," in 2020 IEEE 8th R10 Humanitarian Technology Conference (R10-HTC), 2020, pp. 1-5.
-[3] K. S. Loke and M. Cheong, "Efficient textile recognition via decomposition of co-occurrence matrices," in 2009 IEEE International Conference on Signal and Image Processing Applications, 2009.
-[4] K. S. Loke, "Automatic recognition of clothes pattern and motifs empowering online fashion shopping," in 2017 IEEE International Conference on Consumer Electronics-Taiwan (ICCE-TW), 2017.
-[5] K. S. Loke, "Texture recognition using a novel input layer for deep convolutional neural network," in 2018 IEEE 3rd International Conference on Communication and Information Systems (ICCIS), 2018.
-"""
