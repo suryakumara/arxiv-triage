@@ -12,7 +12,7 @@ from arxiv_client import ArxivApiSource
 from domain import (DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, DigestEngine, DomainError,
                     ReadingQueueItem, ReferenceImport, SearchQuery, SearchSession, Status)
 from downloader import FileDownloader
-from sample_data import SAMPLE_REFERENCES, OfflineSource
+from sample_data import LOKE_REFERENCES, OfflineSource
 
 DOWNLOAD_ROOT = Path(os.environ.get("DOWNLOAD_DIR", Path(__file__).parent / "downloads"))
 IS_CLOUD = "PORT" in os.environ          # Render, Hugging Face, Railway, Docker... set PORT
@@ -451,11 +451,11 @@ def main_page() -> None:
                     ui.label("Paste the References section of a paper. Each reference is matched on arXiv by its "
                              "arXiv ID or title, processed in batches, and saved to downloads/references/.") \
                         .classes("text-xs muted -mt-2")
-                    ref_text = ui.textarea(placeholder="[1] A. Vaswani et al., \"Attention is all you need,\" 2017.\n"
-                                                       "[2] ...").props("outlined autogrow").classes("w-full")
+                    ref_text = ui.textarea(placeholder="\n".join(LOKE_REFERENCES.splitlines()[:2]) + "\n[3] ...") \
+                        .props("outlined autogrow").classes("w-full")
                     with ui.row().classes("w-full gap-2"):
                         ui.button("Paste example", icon="content_paste",
-                                  on_click=lambda: ref_text.set_value(SAMPLE_REFERENCES)).props("flat no-caps")
+                                  on_click=lambda: ref_text.set_value(LOKE_REFERENCES)).props("flat no-caps")
                         ui.space()
                         import_btn = ui.button("Find on arXiv", icon="find_in_page", on_click=import_refs).props(
                             "unelevated no-caps color=primary")
