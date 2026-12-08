@@ -18,7 +18,7 @@ DOWNLOAD_ROOT = Path(os.environ.get("DOWNLOAD_DIR", Path(__file__).parent / "dow
 IS_CLOUD = "PORT" in os.environ          # Render, Hugging Face, Railway, Docker... set PORT
 # When hosted, PDFs live on the server, so also send them to the visitor's browser by default.
 BROWSER_DOWNLOADS = os.environ.get("BROWSER_DOWNLOADS", "1" if IS_CLOUD else "0") == "1"
-AUTHORS = ["Nickholas", "Sandrine", "Jeffry Tan", "Calvin", "Surya Kumara"]   # Group 4
+AUTHORS = ["Nickholas", "Agnes S.", "Jeffry", "Calvin", "Surya Kumara"]   # Group 4
 COURSE = "System Analysis Practice 1"
 SUPERVISOR = "Prof. Loke Kar Seng"
 LOGO_PATH = Path(__file__).parent / "ntust.png"
