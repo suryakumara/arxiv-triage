@@ -402,23 +402,139 @@ class Downloader(Protocol):
 # ---------------------------------------------------------------------------
 # Services
 # ---------------------------------------------------------------------------
+CITATION_STYLES: tuple[str, ...] = (
+    "IEEE",
+    "Vancouver",
+    "ACM",
+    "Springer LNCS",
+    "Elsevier (numeric)",
+    "APA 7th",
+    "Harvard",
+    "Chicago (author-date)",
+    "Chicago (notes-bibliography)",
+    "MLA",
+    "LaTeX (BibTeX)",
+)
+
+
+def _split_name(name: str) -> tuple[list[str], str]:
+    parts = name.strip().split()
+    if not parts:
+        return [], ""
+    return parts[:-1], parts[-1]
+
+
+def _initials(given: list[str], dotted: bool = True, spaced: bool = True) -> str:
+    if not given:
+        return ""
+    sep = " " if spaced else ""
+    suffix = "." if dotted else ""
+    return sep.join(f"{p[0].upper()}{suffix}" for p in given)
+
+
+def _join_authors(formatted: list[str], conj: str = "and", oxford: bool = True) -> str:
+    if not formatted:
+        return ""
+    if len(formatted) == 1:
+        return formatted[0]
+    if len(formatted) == 2:
+        return f"{formatted[0]} {conj} {formatted[1]}"
+    comma = "," if oxford else ""
+    return f"{', '.join(formatted[:-1])}{comma} {conj} {formatted[-1]}"
+
+
 class BibtexExporter:
-    def export(self, paper: ArxivPaper) -> str:
+    def export(self, paper: ArxivPaper, style: str = "LaTeX (BibTeX)", index: int = 1) -> str:
         if not paper.metadata_verified:
             raise MetadataNotVerifiedError("Verify the metadata before exporting BibTeX.")
-        last = re.sub(r"\W", "", paper.authors[0].split()[-1].lower())
-        key = f"{last}{paper.published.year}_{paper.base_id.replace('.', '').replace('/', '')}"
-        return (
-            f"@misc{{{key},\n"
-            f"  title         = {{{paper.title}}},\n"
-            f"  author        = {{{' and '.join(paper.authors)}}},\n"
-            f"  year          = {{{paper.published.year}}},\n"
-            f"  eprint        = {{{paper.base_id}}},\n"
-            f"  archivePrefix = {{arXiv}},\n"
-            + (f"  primaryClass  = {{{paper.categories[0]}}},\n" if paper.categories else "")
-            + f"  url           = {{{paper.abs_url}}}\n"
-            f"}}"
-        )
+        if style not in CITATION_STYLES:
+            raise DomainError(f"Unsupported citation style: {style}")
+        if style == "LaTeX (BibTeX)":
+            last = re.sub(r"\W", "", paper.authors[0].split()[-1].lower())
+            key = f"{last}{paper.published.year}_{paper.base_id.replace('.', '').replace('/', '')}"
+            return (
+                f"@misc{{{key},\n"
+                f"  title         = {{{paper.title}}},\n"
+                f"  author        = {{{' and '.join(paper.authors)}}},\n"
+                f"  year          = {{{paper.published.year}}},\n"
+                f"  eprint        = {{{paper.base_id}}},\n"
+                f"  archivePrefix = {{arXiv}},\n"
+                + (f"  primaryClass  = {{{paper.categories[0]}}},\n" if paper.categories else "")
+                + f"  url           = {{{paper.abs_url}}}\n"
+                f"}}"
+            )
+
+        year = paper.published.year
+        title = paper.title.rstrip(".")
+        url = paper.abs_url
+        arxiv_id = paper.base_id
+        split = [_split_name(a) for a in paper.authors]
+
+        def first_last_init(g: list[str], l: str) -> str:
+            ini = _initials(g, dotted=True, spaced=True)
+            return f"{ini} {l}".strip()
+
+        def last_first_init(g: list[str], l: str, comma: bool = True, dotted: bool = True, spaced: bool = True) -> str:
+            ini = _initials(g, dotted=dotted, spaced=spaced)
+            if not ini:
+                return l
+            return f"{l}, {ini}" if comma else f"{l} {ini}"
+
+        def last_first_full(g: list[str], l: str) -> str:
+            full = " ".join(g)
+            return f"{l}, {full}" if full else l
+
+        if style == "IEEE":
+            names = [first_last_init(g, l) for g, l in split[:6]]
+            auth = f"{names[0]} et al." if len(split) > 6 else _join_authors(names, "and", oxford=True)
+            return f'[{index}] {auth}, "{title}," arXiv preprint arXiv:{arxiv_id}, {year}.'
+
+        if style == "Vancouver":
+            names = [last_first_init(g, l, comma=False, dotted=False, spaced=False) for g, l in split[:6]]
+            auth = ", ".join(names) + (", et al." if len(split) > 6 else ".")
+            return f"{index}. {auth} {title}. arXiv:{arxiv_id} [Preprint]. {year}. Available from: {url}"
+
+        if style == "ACM":
+            auth = _join_authors(paper.authors, "and", oxford=True)
+            return f"[{index}] {auth}. {year}. {title}. arXiv preprint arXiv:{arxiv_id} ({year}). {url}"
+
+        if style == "Springer LNCS":
+            names = [last_first_init(g, l, comma=True, dotted=True, spaced=False) for g, l in split]
+            auth = ", ".join(names)
+            return f"{index}. {auth}: {title}. arXiv preprint arXiv:{arxiv_id} ({year})"
+
+        if style == "Elsevier (numeric)":
+            names = [first_last_init(g, l) for g, l in split]
+            auth = ", ".join(names)
+            return f"[{index}] {auth}, {title}, arXiv preprint arXiv:{arxiv_id} ({year}). {url}"
+
+        if style == "APA 7th":
+            names = [last_first_init(g, l) for g, l in split[:20]]
+            auth = _join_authors(names, "&", oxford=True)
+            return f"{auth} ({year}). {title}. arXiv. {url}"
+
+        if style == "Harvard":
+            names = [last_first_init(g, l) for g, l in split]
+            auth = _join_authors(names, "and", oxford=False)
+            return f"{auth} ({year}) '{title}', arXiv preprint arXiv:{arxiv_id}. Available at: {url}."
+
+        if style in ("Chicago (author-date)", "Chicago (notes-bibliography)"):
+            first = last_first_full(*split[0])
+            rest = [" ".join(a.split()) for a in paper.authors[1:]]
+            auth = _join_authors([first, *rest], "and", oxford=True)
+            if style == "Chicago (author-date)":
+                return f'{auth}. {year}. "{title}." arXiv preprint arXiv:{arxiv_id}. {url}.'
+            return f'{auth}. "{title}." arXiv preprint arXiv:{arxiv_id} ({year}). {url}.'
+
+        # MLA
+        first = last_first_full(*split[0])
+        if len(split) == 1:
+            auth = first
+        elif len(split) == 2:
+            auth = f"{first}, and {' '.join(paper.authors[1].split())}"
+        else:
+            auth = f"{first}, et al."
+        return f'{auth}. "{title}." arXiv, {year}, {url}.'
 
 
 @dataclass
@@ -540,5 +656,8 @@ class DigestEngine:
         return report
 
     # ---- citation --------------------------------------------------------
-    def export_bibtex(self, items: Iterable[ReadingQueueItem]) -> str:
-        return "\n\n".join(self.exporter.export(i.paper) for i in items)
+    def export_bibtex(self, items: Iterable[ReadingQueueItem], style: str = "LaTeX (BibTeX)") -> str:
+        return "\n\n".join(
+            self.exporter.export(item.paper, style=style, index=idx)
+            for idx, item in enumerate(items, start=1)
+        )

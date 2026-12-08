@@ -9,7 +9,7 @@ from pathlib import Path
 from nicegui import run, ui
 
 from arxiv_client import ArxivApiSource
-from domain import (DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, DigestEngine, DomainError,
+from domain import (CITATION_STYLES, DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, DigestEngine, DomainError,
                     ReadingQueueItem, ReferenceImport, SearchQuery, SearchSession, Status)
 from downloader import FileDownloader
 from sample_data import SAMPLE_REFERENCES, OfflineSource
@@ -69,7 +69,15 @@ def main_page() -> None:
     dark = ui.dark_mode(True)
 
     engine = DigestEngine(ArxivApiSource(), FileDownloader(DOWNLOAD_ROOT))
-    state: dict = {"search": None, "job": None, "sort": "relevance", "board": "search", "page": "search"}
+    state: dict = {
+        "search": None,
+        "job": None,
+        "sort": "relevance",
+        "board": "search",
+        "page": "search",
+        "citation_style": "LaTeX (BibTeX)",
+        "citation_items": [],
+    }
 
     # ------------------------------------------------------------------ helpers
     def is_network_error(e: Exception) -> bool:
@@ -205,9 +213,21 @@ def main_page() -> None:
         if attempt(lambda: note_dialog.item.annotate(note_text.value or ""), "Note saved"):
             note_dialog.close()
 
-    def show_bibtex(items: list[ReadingQueueItem]) -> None:
+    def update_citation_output() -> None:
+        items = state["citation_items"]
+        if not items:
+            return
         try:
-            text = engine.export_bibtex(items)
+            text = engine.export_bibtex(items, style=state["citation_style"])
+        except DomainError as e:
+            ui.notify(str(e), type="negative")
+            return
+        bibtex_code.set_content(text)
+
+    def show_bibtex(items: list[ReadingQueueItem]) -> None:
+        state["citation_items"] = list(items)
+        try:
+            text = engine.export_bibtex(items, style=state["citation_style"])
         except DomainError as e:
             ui.notify(str(e), type="negative")
             return
@@ -246,7 +266,14 @@ def main_page() -> None:
             ui.button("Save", icon="save", on_click=save_note)
 
     with ui.dialog() as bibtex_dialog, ui.card().classes("glass w-[44rem] max-w-full"):
-        ui.label("BibTeX").classes("text-lg font-bold")
+        with ui.row().classes("w-full items-center justify-between gap-3"):
+            ui.label("Citation / BibTeX").classes("text-lg font-bold")
+            ui.select(
+                list(CITATION_STYLES),
+                value=state["citation_style"],
+                label="Citation style",
+                on_change=lambda e: (state.update(citation_style=e.value), update_citation_output()),
+            ).props("dense outlined options-dense").classes("w-60")
         bibtex_code = ui.code("", language="bibtex").classes("w-full")
 
     # ------------------------------------------------------------------ sidebar + top bar
@@ -378,7 +405,7 @@ def main_page() -> None:
                     ui.button(icon="fact_check", on_click=lambda x=p: attempt(x.verify_metadata, "Metadata verified")) \
                         .props("flat round dense").tooltip("Verify metadata")
                     ui.button(icon="format_quote", on_click=lambda i=item: show_bibtex([i])) \
-                        .props("flat round dense").tooltip("BibTeX")
+                        .props("flat round dense").tooltip("Cite / BibTeX")
                     ui.button(icon="edit_note", on_click=lambda i=item: open_note(i)) \
                         .props("flat round dense").tooltip("Annotate")
                     ui.button(icon="inventory_2", on_click=lambda i=item: attempt(i.archive, "Archived")) \
@@ -506,7 +533,7 @@ def main_page() -> None:
                                   on_click=lambda v=saved, f=session.folder_name: send_to_browser(v, f)) \
                             .props("outline no-caps").set_enabled(bool(saved))
                         verified = [i for i in session.items if i.paper.metadata_verified]
-                        ui.button(f"Export BibTeX ({len(verified)} verified)", icon="format_quote",
+                        ui.button(f"Export citations ({len(verified)} verified)", icon="format_quote",
                                   on_click=lambda v=verified: show_bibtex(v)).props("outline no-caps") \
                             .set_enabled(bool(verified))
                     with ui.grid().classes("w-full gap-3 grid-cols-2 md:grid-cols-5"):

@@ -4,10 +4,11 @@ from datetime import date
 import pytest
 
 from arxiv_client import build_query
-from domain import (MAX_BATCH_SIZE, ArxivPaper, BatchLimitExceededError,
-                    DigestEngine, DomainError, DuplicateDownloadError,
-                    EmptyQueryError, InvalidTransitionError,
-                    MetadataNotVerifiedError, RelevanceScorer, SearchQuery,
+from domain import (CITATION_STYLES, MAX_BATCH_SIZE, ArxivPaper,
+                    BatchLimitExceededError, DigestEngine, DomainError,
+                    DuplicateDownloadError, EmptyQueryError,
+                    InvalidTransitionError, MetadataNotVerifiedError,
+                    ReadingQueueItem, RelevanceScorer, SearchQuery,
                     SearchSession, Status, parse_reference, parse_references)
 from sample_data import SAMPLE_REFERENCES, OfflineSource
 
@@ -255,3 +256,19 @@ def test_sort_alphabetical_by_default():
     session = SearchSession(Q, "f")
     session.add_batch([paper(1, "Zeta edge"), paper(2, "alpha edge"), paper(3, "Beta edge")], RelevanceScorer())
     assert [i.paper.title for i in session.visible()] == ["alpha edge", "Beta edge", "Zeta edge"]
+
+
+def test_all_citation_styles_export():
+    p = ArxivPaper(
+        "2401.00001v1",
+        "Attention Is All You Need",
+        authors=["Ashish Vaswani", "Noam Shazeer"],
+        published=date(2024, 1, 15),
+        categories=["cs.CL"],
+        metadata_verified=True,
+    )
+    item = ReadingQueueItem(p)
+    engine = DigestEngine(FakeSource(), FakeDownloader())
+    for style in CITATION_STYLES:
+        out = engine.export_bibtex([item], style=style)
+        assert "2401.00001" in out and "Attention Is All You Need" in out
