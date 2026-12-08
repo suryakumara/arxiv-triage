@@ -4,12 +4,13 @@ from datetime import date
 import pytest
 
 from arxiv_client import build_query
-from domain import (CITATION_STYLES, MAX_BATCH_SIZE, ArxivPaper,
+from domain import (CITATION_STYLES, DEFAULT_THRESHOLD, MAX_BATCH_SIZE, ArxivPaper,
                     BatchLimitExceededError, DigestEngine, DomainError,
                     DuplicateDownloadError, EmptyQueryError,
                     InvalidTransitionError, MetadataNotVerifiedError,
                     ReadingQueueItem, RelevanceScorer, SearchQuery,
-                    SearchSession, Status, parse_reference, parse_references)
+                    SearchSession, Status, is_exact_title_match,
+                    parse_reference, parse_references)
 from sample_data import SAMPLE_REFERENCES, OfflineSource
 
 
@@ -272,3 +273,53 @@ def test_all_citation_styles_export():
     for style in CITATION_STYLES:
         out = engine.export_bibtex([item], style=style)
         assert "2401.00001" in out and "Attention Is All You Need" in out
+
+
+def test_exact_title_match_rejects_partial_titles():
+    assert is_exact_title_match("Attention Is All You Need", "attention is all you need")
+    assert not is_exact_title_match("Attention Is All You Need for Chinese Word Segmentation",
+                                    "Attention Is All You Need")
+
+
+def test_invalid_category_rejected_and_cond_mat_supported():
+    q = SearchQuery(categories=("cond-mat", "math.AG"))
+    assert q.categories == ("cond-mat", "math.AG")
+    with pytest.raises(DomainError):
+        SearchQuery(categories=("xx.YY",))
+
+
+def test_default_threshold_is_one_match_and_pagination_preserves_batch_order():
+    assert DEFAULT_THRESHOLD == 0.01
+    session = SearchSession(SearchQuery(keywords=("edge", "ai")), "f", batch_size=2)
+    session.add_batch([paper(1, "Edge paper"), paper(2, "Quantum gravity")], RelevanceScorer())
+    assert [i.status for i in session.items] == [Status.DISCOVERED, Status.ARCHIVED]
+    assert session.items[1].auto_archived is True
+    session.add_batch([paper(3, "Edge AI paper")], RelevanceScorer())
+    # Batch 0 stays before Batch 1 under relevance sort
+    assert [i.paper.arxiv_id for i in session.visible("relevance")] == ["2401.00001v1", "2401.00003v1"]
+
+
+def test_restore_archived_paper():
+    session = SearchSession(Q, "f")
+    session.add_batch([paper(1)], RelevanceScorer())
+    item = session.items[0]
+    item.triage()
+    item.archive()
+    assert item.status == Status.ARCHIVED and item.auto_archived is False
+    item.restore()
+    assert item.status == Status.TRIAGED
+
+
+def test_legacy_arxiv_id_and_unparseable_vs_not_found(engine):
+    ref = parse_reference("[1] J. Maldacena, hep-th/9901001, 1999.")
+    assert ref.arxiv_id == "hep-th/9901001"
+    job = engine.start_reference_import("random garbage line\n[1] J. Smith, \"Missing paper,\" 2020.",
+                                        topic="My Topic")
+    assert job.session.folder_name == "my-topic"
+    assert len(job.unparseable) == 1
+    assert len(job.not_found) == 1
+
+
+def test_filename_matches_br11():
+    p = paper(1, "Attention Is All You Need")
+    assert p.file_name == "2401.00001v1_attention-is-all-you-need.pdf"

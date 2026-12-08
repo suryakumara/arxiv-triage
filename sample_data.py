@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from domain import ArxivPaper, RelevanceScorer, SearchQuery, title_similarity, words
+from domain import ArxivPaper, RelevanceScorer, SearchQuery, is_exact_title_match, title_similarity, words
 
 # (id, title, authors, description, published, categories)
 _CATALOG = [
@@ -109,7 +109,7 @@ class OfflineSource:
                                           for k in query.keywords):
                 continue
             if query.title:
-                if query.exact_title and query.title.lower() not in paper.title.lower():
+                if query.exact_title and not is_exact_title_match(paper.title, query.title):
                     continue
                 if not query.exact_title and not set(words(query.title)) & set(words(paper.title)):
                     continue

@@ -9,8 +9,9 @@ from pathlib import Path
 from nicegui import run, ui
 
 from arxiv_client import ArxivApiSource
-from domain import (CITATION_STYLES, DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, DigestEngine, DomainError,
-                    ReadingQueueItem, ReferenceImport, SearchQuery, SearchSession, Status)
+from domain import (ARXIV_CATEGORIES, CITATION_STYLES, DEFAULT_BATCH_SIZE, DEFAULT_THRESHOLD,
+                    MAX_BATCH_SIZE, DigestEngine, DomainError, ReadingQueueItem,
+                    ReferenceImport, SearchQuery, SearchSession, Status)
 from downloader import FileDownloader
 from sample_data import SAMPLE_REFERENCES, OfflineSource
 
@@ -23,9 +24,7 @@ COURSE = "System Analysis Practice 1"
 SUPERVISOR = "Prof. Loke Kar Seng"
 LOGO_PATH = Path(__file__).parent / "ntust.png"
 SOURCES = {"arXiv API": ArxivApiSource, "Offline catalog": OfflineSource}
-CATEGORIES = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "cs.RO", "cs.CR", "cs.DC", "cs.SE", "eess.SP",
-              "eess.SY", "stat.ML", "math.OC", "math.ST", "physics.comp-ph", "quant-ph", "q-bio.QM",
-              "astro-ph", "gr-qc", "hep-ex", "econ.EM"]
+CATEGORIES = list(ARXIV_CATEGORIES)
 SORTS = {"relevance": "Relevance", "title": "Title (A–Z)", "newest": "Newest", "status": "Status"}
 STATUS_STYLE = {
     Status.DISCOVERED: ("grey-6", "travel_explore"),
@@ -153,7 +152,7 @@ def main_page() -> None:
         search_btn.props("loading")
         try:
             state["search"] = await call_source(engine.start_search, query,
-                                                 int(batch.value), float(threshold.value))
+                                                 int(batch.value), float(threshold.value) / 100.0)
             state["board"] = "search"
         except DomainError as e:
             ui.notify(str(e), type="negative")
@@ -191,8 +190,34 @@ def main_page() -> None:
             send_to_browser(report.downloaded + [i for i, _ in report.skipped], session.folder_name)
         refresh_all()
 
-    def toggle_select(item: ReadingQueueItem, value: bool) -> None:
-        attempt(item.triage if value else item.untriage)
+    def toggle_select(item: ReadingQueueItem, value: bool, card=None, on_change=None) -> None:
+        try:
+            (item.triage if value else item.untriage)()
+        except DomainError as e:
+            ui.notify(str(e), type="negative")
+            return
+        if card is not None:
+            card.classes(add="selected") if item.is_selected else card.classes(remove="selected")
+        if on_change is not None:
+            on_change()
+        stats.refresh()
+
+    def restore_item(item: ReadingQueueItem) -> None:
+        attempt(item.restore, "Paper restored")
+
+    def archive_item(item: ReadingQueueItem) -> None:
+        try:
+            item.archive(auto=False)
+        except DomainError as e:
+            ui.notify(str(e), type="negative")
+            return
+        refresh_all()
+        ui.notify(
+            f"Archived: {item.paper.title[:50]}",
+            type="info",
+            actions=[{"label": "Undo", "color": "white", "handler": lambda i=item: restore_item(i)}],
+            timeout=6000,
+        )
 
     def select_all(session: SearchSession) -> None:
         free = session.batch_size - len(session.selected())
@@ -238,7 +263,7 @@ def main_page() -> None:
         import_btn.props("loading")
         try:
             state["job"] = await call_source(engine.start_reference_import, ref_text.value or "",
-                                              int(batch.value))
+                                              int(batch.value), ref_topic.value or "")
             state["board"] = "references"
         except DomainError as e:
             ui.notify(str(e), type="warning")
@@ -285,6 +310,7 @@ def main_page() -> None:
         panels.set_value(page)
         page_title.set_text(pages[page][0])
         nav.refresh()
+        stats.refresh()
 
     with ui.left_drawer(value=None, fixed=True).props("width=290 breakpoint=900").classes("p-3") as drawer:
         with ui.column().classes("glass w-full h-full p-4 gap-4 no-wrap"):
@@ -308,8 +334,17 @@ def main_page() -> None:
 
             @ui.refreshable
             def stats() -> None:
-                sessions = [s for s in (state["search"], state["job"] and state["job"].session) if s]
-                items = [i for s in sessions for i in s.items]
+                page = state["page"]
+                if page == "refs":
+                    active_session = state["job"] and state["job"].session
+                elif page == "library":
+                    sessions = {"search": state["search"], "references": state["job"] and state["job"].session}
+                    sessions = {k: v for k, v in sessions.items() if v}
+                    key = state["board"] if state["board"] in sessions else next(iter(sessions), None)
+                    active_session = sessions.get(key) if key else None
+                else:
+                    active_session = state["search"]
+                items = active_session.items if active_session else []
                 count = lambda *st: sum(1 for i in items if i.status in st)
                 tiles = [("Found", len(items), "travel_explore"),
                          ("Selected", count(Status.TRIAGED), "check_circle"),
@@ -336,8 +371,8 @@ def main_page() -> None:
                 batch = ui.slider(min=5, max=MAX_BATCH_SIZE, step=5, value=DEFAULT_BATCH_SIZE).props(
                     "label markers")
             with ui.column().classes("w-full gap-0"):
-                ui.label("Relevance threshold (auto-archive below)").classes("text-xs muted")
-                threshold = ui.slider(min=0, max=1, step=0.05, value=0).props("label")
+                ui.label("Relevance threshold % (auto-archive below)").classes("text-xs muted")
+                threshold = ui.slider(min=0, max=100, step=1, value=round(DEFAULT_THRESHOLD * 100)).props("label")
             ui.space()
             save_switch = ui.switch("Also save PDFs to my computer", value=BROWSER_DOWNLOADS) \
                 .tooltip("After downloading, your browser receives the PDF (or a ZIP of several)")
@@ -364,15 +399,15 @@ def main_page() -> None:
         ui.label(f"Supervisor: {SUPERVISOR}").classes("text-xs muted hidden md:block shrink-0")
 
     # ------------------------------------------------------------------ paper card
-    def paper_card(item: ReadingQueueItem, session: SearchSession) -> None:
+    def paper_card(item: ReadingQueueItem, session: SearchSession, on_select_change=None) -> None:
         p = item.paper
         color, icon = STATUS_STYLE[item.status]
         selectable = item.status in (Status.DISCOVERED, Status.TRIAGED)
-        with ui.card().classes("glass paper-card w-full p-4" + (" selected" if item.is_selected else "")):
+        with ui.card().classes("glass paper-card w-full p-4" + (" selected" if item.is_selected else "")) as card:
             with ui.row().classes("w-full items-start gap-3 sm:flex-nowrap"):
                 ui.checkbox(value=item.is_selected,
-                            on_change=lambda e, i=item: toggle_select(i, e.value)).props(
-                    "" if selectable else "disable").tooltip("Select for download")
+                            on_change=lambda e, i=item, c=card: toggle_select(i, e.value, c, on_select_change)).props(
+                    ('title="Select for download"' if selectable else 'disable title="Cannot select in current status"'))
                 with ui.circular_progress(value=item.score, min=0, max=1, show_value=False,
                                           size="44px", color="secondary").props("thickness=0.14 track-color=grey-8"):
                     ui.label(f"{round(item.score * 100)}").classes("text-xs font-semibold")
@@ -399,19 +434,19 @@ def main_page() -> None:
                 with ui.row().classes("gap-0 no-wrap max-sm:w-full max-sm:justify-end"):
                     if item.file_path:
                         ui.button(icon="save_alt", on_click=lambda i=item: send_to_browser([i], i.paper.base_id)) \
-                            .props("flat round dense color=positive").tooltip("Save PDF to my computer")
+                            .props('flat round dense color=positive title="Save PDF to my computer"')
                     ui.button(icon="picture_as_pdf", on_click=lambda u=p.pdf_url: ui.navigate.to(u, new_tab=True)) \
-                        .props("flat round dense").tooltip("Open PDF in browser")
+                        .props('flat round dense title="Open PDF in browser"')
                     ui.button(icon="fact_check", on_click=lambda x=p: attempt(x.verify_metadata, "Metadata verified")) \
-                        .props("flat round dense").tooltip("Verify metadata")
+                        .props('flat round dense title="Verify metadata"')
                     ui.button(icon="format_quote", on_click=lambda i=item: show_bibtex([i])) \
-                        .props("flat round dense").tooltip("Cite / BibTeX")
+                        .props('flat round dense title="Cite / BibTeX"')
                     ui.button(icon="edit_note", on_click=lambda i=item: open_note(i)) \
-                        .props("flat round dense").tooltip("Annotate")
-                    ui.button(icon="inventory_2", on_click=lambda i=item: attempt(i.archive, "Archived")) \
-                        .props("flat round dense").tooltip("Archive")
+                        .props('flat round dense title="Annotate"')
+                    ui.button(icon="inventory_2", on_click=lambda i=item: archive_item(i)) \
+                        .props('flat round dense title="Archive"')
 
-    def toolbar(session: SearchSession, more_label: str, more_action, can_more: bool) -> None:
+    def toolbar(session: SearchSession, more_label: str, more_action, can_more: bool):
         sel = len(session.selected())
         with ui.row().classes("w-full items-center gap-2"):
             ui.select(SORTS, value=state["sort"], label="Sort by",
@@ -421,8 +456,14 @@ def main_page() -> None:
             ui.space()
             if can_more:
                 ui.button(more_label, icon="expand_more", on_click=lambda: more_action()).props("outline no-caps")
-            ui.button(f"Download selected ({sel}/{session.batch_size})", icon="download",
-                      on_click=lambda: download(session)).props("unelevated no-caps color=primary").set_enabled(sel > 0)
+            dl_btn = ui.button(f"Download selected ({sel})", icon="download",
+                               on_click=lambda: download(session)).props(
+                f'unelevated no-caps color=primary title="Max {session.batch_size} per batch"')
+            dl_btn.set_enabled(sel > 0)
+        return lambda: (
+            dl_btn.set_text(f"Download selected ({len(session.selected())})"),
+            dl_btn.set_enabled(len(session.selected()) > 0),
+        )
 
     # ------------------------------------------------------------------ layout
     with ui.column().classes("w-full max-w-6xl mx-auto px-6 pb-10 gap-4"):
@@ -435,9 +476,9 @@ def main_page() -> None:
                              "named after the search.").classes("text-xs muted -mt-2")
                     with ui.grid().classes("w-full gap-3 grid-cols-1 sm:grid-cols-2"):
                         keywords = ui.input_chips("Keywords (press Enter after each)", value=[]).props(
-                            "outlined dense")
+                            "outlined dense new-value-mode=add-unique")
                         categories = ui.select(CATEGORIES, label="arXiv categories", multiple=True,
-                                               with_input=True, new_value_mode="add-unique",
+                                               with_input=True,
                                                clearable=True).props("outlined dense use-chips")
                         title_input = ui.input("Title (exact or some of its words)").props("outlined dense")
                         exact = ui.switch("Exact title match")
@@ -456,18 +497,21 @@ def main_page() -> None:
                             ui.label("Search by keywords, categories or title to get started.")
                         return
                     items = session.visible(state["sort"])
-                    archived = len(session.items) - len(items)
+                    auto_archived = sum(1 for i in session.items if i.status == Status.ARCHIVED and i.auto_archived)
+                    manual_archived = sum(1 for i in session.items if i.status == Status.ARCHIVED and not i.auto_archived)
                     with ui.row().classes("w-full items-baseline gap-2"):
                         ui.label(f"{len(items)} papers").classes("text-lg font-bold")
                         ui.label(f"for {session.label}").classes("muted")
-                        if archived:
-                            ui.label(f"· {archived} auto-archived (low relevance)").classes("text-xs muted")
-                    toolbar(session, f"Load next {session.batch_size}", lambda: load_more(session),
-                            not session.exhausted)
+                        if auto_archived:
+                            ui.label(f"· {auto_archived} auto-archived (low relevance)").classes("text-xs muted")
+                        if manual_archived:
+                            ui.label(f"· {manual_archived} archived").classes("text-xs muted")
+                    on_sel = toolbar(session, f"Load next {session.batch_size}", lambda: load_more(session),
+                                     not session.exhausted)
                     if not items:
                         ui.label("No papers found.").classes("muted")
                     for item in items:
-                        paper_card(item, session)
+                        paper_card(item, session, on_select_change=on_sel)
 
                 results()
 
@@ -476,8 +520,10 @@ def main_page() -> None:
                 with ui.card().classes("glass w-full p-5"):
                     ui.label("Download every paper from a reference list").classes("text-lg font-bold")
                     ui.label("Paste the References section of a paper. Each reference is matched on arXiv by its "
-                             "arXiv ID or title, processed in batches, and saved to downloads/references/.") \
+                             "arXiv ID or title, processed in batches, and saved to downloads/<topic>/ (or references/).") \
                         .classes("text-xs muted -mt-2")
+                    ref_topic = ui.input("Topic / folder name (optional)",
+                                         placeholder="e.g. attention-mechanisms").props("outlined dense")
                     ref_text = ui.textarea(placeholder="[1] A. Vaswani et al., \"Attention is all you need,\" 2017.\n"
                                                        "[2] ...").props("outlined autogrow").classes("w-full")
                     with ui.row().classes("w-full gap-2"):
@@ -494,16 +540,23 @@ def main_page() -> None:
                         return
                     with ui.row().classes("w-full items-baseline gap-2"):
                         ui.label(f"{len(job.found)} found").classes("text-lg font-bold")
-                        ui.label(f"· {len(job.not_found)} not on arXiv · {job.remaining} still to process") \
-                            .classes("muted")
-                    toolbar(job.session, f"Process next {job.session.batch_size}",
-                            lambda: resolve_more(job), job.remaining > 0)
+                        ui.label(
+                            f"· {len(job.not_found)} not on arXiv · {len(job.unparseable)} unparseable · "
+                            f"{job.remaining} still to process"
+                        ).classes("muted")
+                    on_sel = toolbar(job.session, f"Process next {job.session.batch_size}",
+                                     lambda: resolve_more(job), job.remaining > 0)
                     for item in job.session.visible(state["sort"]):
-                        paper_card(item, job.session)
+                        paper_card(item, job.session, on_select_change=on_sel)
                     if job.not_found:
                         with ui.expansion(f"Not found on arXiv ({len(job.not_found)})", icon="help_outline") \
                                 .classes("glass w-full"):
                             for ref in job.not_found:
+                                ui.label(ref.raw).classes("text-sm py-1 border-b border-slate-500/15")
+                    if job.unparseable:
+                        with ui.expansion(f"Unparseable lines ({len(job.unparseable)})", icon="warning_amber") \
+                                .classes("glass w-full"):
+                            for ref in job.unparseable:
                                 ui.label(ref.raw).classes("text-sm py-1 border-b border-slate-500/15")
 
                 references()
@@ -524,7 +577,7 @@ def main_page() -> None:
                     with ui.row().classes("w-full items-center gap-3"):
                         ui.toggle({k: ("Current search" if k == "search" else "Imported references")
                                    for k in sessions}, value=key,
-                                  on_change=lambda e: (state.update(board=e.value), library.refresh())) \
+                                  on_change=lambda e: (state.update(board=e.value), library.refresh(), stats.refresh())) \
                             .props("rounded unelevated no-caps dense")
                         ui.label(f"Folder: downloads/{session.folder_name}/").classes("text-xs muted")
                         ui.space()
@@ -545,7 +598,13 @@ def main_page() -> None:
                                     ui.label(status.value.title()).classes("font-bold text-sm")
                                     ui.badge(str(len(items)), color=color).props("outline")
                                 for item in items:
-                                    ui.label(item.paper.title).classes("text-xs py-1 border-b border-slate-500/15")
+                                    if status == Status.ARCHIVED:
+                                        with ui.row().classes("w-full items-center justify-between gap-1 py-1 border-b border-slate-500/15 no-wrap"):
+                                            ui.label(item.paper.title).classes("text-xs flex-1")
+                                            ui.button(icon="restore", on_click=lambda i=item: restore_item(i)) \
+                                                .props('flat round dense size=xs title="Restore paper"')
+                                    else:
+                                        ui.label(item.paper.title).classes("text-xs py-1 border-b border-slate-500/15")
 
                 library()
 

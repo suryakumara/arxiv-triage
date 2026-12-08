@@ -10,7 +10,7 @@ import re
 
 import arxiv
 
-from domain import ArxivPaper, SearchQuery, title_similarity, words
+from domain import ArxivPaper, SearchQuery, is_exact_title_match, title_similarity, words
 
 
 def _phrase(text: str) -> str:
@@ -60,7 +60,10 @@ class ArxivApiSource:
         search = arxiv.Search(query=build_query(query), max_results=start + max_results,
                               sort_by=arxiv.SortCriterion.Relevance)
         results = self.client.results(search, offset=start)
-        return [to_paper(r) for r in itertools.islice(results, max_results)]
+        papers = [to_paper(r) for r in itertools.islice(results, max_results)]
+        if query.exact_title and query.title:
+            papers = [p for p in papers if is_exact_title_match(p.title, query.title)]
+        return papers
 
     def get_by_ids(self, ids: list[str]) -> list[ArxivPaper]:
         if not ids:

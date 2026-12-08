@@ -26,7 +26,44 @@ from typing import Protocol
 
 MAX_BATCH_SIZE = 30      # hard limit: never fetch or download more in one go
 DEFAULT_BATCH_SIZE = 20
-DEFAULT_THRESHOLD = 0.0  # not decided by the stakeholder; the user can raise it
+DEFAULT_THRESHOLD = 0.01 # 1% (0-100 scale): auto-archive 0-match results by default
+
+ARXIV_CATEGORIES: tuple[str, ...] = (
+    # Computer Science
+    "cs.AI", "cs.AR", "cs.CC", "cs.CE", "cs.CG", "cs.CL", "cs.CR", "cs.CV", "cs.CY", "cs.DB",
+    "cs.DC", "cs.DL", "cs.DM", "cs.DS", "cs.ET", "cs.FL", "cs.GL", "cs.GR", "cs.GT", "cs.HC",
+    "cs.IR", "cs.IT", "cs.LG", "cs.LO", "cs.MA", "cs.MM", "cs.MS", "cs.NA", "cs.NE", "cs.NI",
+    "cs.OH", "cs.OS", "cs.PF", "cs.PL", "cs.RO", "cs.SC", "cs.SD", "cs.SE", "cs.SI", "cs.SY",
+    # Electrical Engineering & Systems Science
+    "eess.AS", "eess.IV", "eess.SP", "eess.SY",
+    # Mathematics
+    "math.AC", "math.AG", "math.AP", "math.AT", "math.CA", "math.CO", "math.CT", "math.CV",
+    "math.DG", "math.DS", "math.FA", "math.GM", "math.GN", "math.GR", "math.GT", "math.HO",
+    "math.IT", "math.KT", "math.LO", "math.MG", "math.MP", "math.NA", "math.NT", "math.OA",
+    "math.OC", "math.PR", "math.QA", "math.RA", "math.RT", "math.SG", "math.SP", "math.ST",
+    # Statistics & Quantitative Biology / Finance / Economics
+    "stat.AP", "stat.CO", "stat.ME", "stat.ML", "stat.OT", "stat.TH",
+    "q-bio.BM", "q-bio.CB", "q-bio.GN", "q-bio.MN", "q-bio.NC", "q-bio.OT", "q-bio.PE", "q-bio.QM", "q-bio.SC", "q-bio.TO",
+    "q-fin.CP", "q-fin.EC", "q-fin.GN", "q-fin.MF", "q-fin.PM", "q-fin.PR", "q-fin.RM", "q-fin.ST", "q-fin.TR",
+    "econ.EM", "econ.GN", "econ.TH",
+    # Physics & Astronomy
+    "astro-ph", "astro-ph.CO", "astro-ph.EP", "astro-ph.GA", "astro-ph.HE", "astro-ph.IM", "astro-ph.SR",
+    "cond-mat", "cond-mat.dis-nn", "cond-mat.mes-hall", "cond-mat.mtrl-sci", "cond-mat.other",
+    "cond-mat.quant-gas", "cond-mat.soft", "cond-mat.stat-mech", "cond-mat.str-el", "cond-mat.supr-con",
+    "gr-qc", "hep-ex", "hep-lat", "hep-ph", "hep-th", "math-ph",
+    "nlin.AO", "nlin.CD", "nlin.CG", "nlin.PS", "nlin.SI",
+    "nucl-ex", "nucl-th", "quant-ph",
+    "physics.acc-ph", "physics.ao-ph", "physics.app-ph", "physics.atm-clus", "physics.atom-ph",
+    "physics.bio-ph", "physics.chem-ph", "physics.class-ph", "physics.comp-ph", "physics.data-an",
+    "physics.ed-ph", "physics.flu-dyn", "physics.gen-ph", "physics.geo-ph", "physics.hist-ph",
+    "physics.ins-det", "physics.med-ph", "physics.optics", "physics.plasm-ph", "physics.pop-ph",
+    "physics.soc-ph", "physics.space-ph",
+)
+_ARXIV_CATEGORY_SET = set(ARXIV_CATEGORIES)
+
+
+def is_valid_category(cat: str) -> bool:
+    return cat in _ARXIV_CATEGORY_SET
 
 STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "by", "for", "from", "in", "is", "of",
@@ -80,6 +117,12 @@ def title_similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, " ".join(words(a)), " ".join(words(b))).ratio()
 
 
+def is_exact_title_match(paper_title: str, query_title: str) -> bool:
+    """Case- and punctuation-insensitive exact title match."""
+    norm = lambda s: re.sub(r"[^\w\s]", "", s.lower()).split()
+    return norm(paper_title) == norm(query_title)
+
+
 # ---------------------------------------------------------------------------
 # Value objects
 # ---------------------------------------------------------------------------
@@ -97,6 +140,9 @@ class SearchQuery:
         object.__setattr__(self, "keywords", clean(self.keywords))
         object.__setattr__(self, "categories", clean(self.categories))
         object.__setattr__(self, "title", self.title.strip().strip('"'))
+        for cat in self.categories:
+            if not is_valid_category(cat):
+                raise DomainError(f"Unknown arXiv category: '{cat}'.")
         if not (self.keywords or self.categories or self.title):
             raise EmptyQueryError("Enter at least one keyword, category or title.")
 
@@ -169,7 +215,7 @@ class ArxivPaper:
 
     @property
     def file_name(self) -> str:
-        return f"{self.arxiv_id.replace('/', '_')} - {slugify(self.title, 80)}.pdf"
+        return f"{self.arxiv_id.replace('/', '_')}_{slugify(self.title, 80)}.pdf"
 
     def verify_metadata(self) -> None:
         missing = [name for name, ok in (("title", self.title), ("authors", self.authors),
@@ -222,6 +268,9 @@ class ReadingQueueItem:
     status: Status = Status.DISCOVERED
     file_path: str | None = None
     notes: str = ""
+    auto_archived: bool = False
+    archived_from: Status | None = None
+    batch_index: int = 0
 
     def _move_to(self, new: Status) -> None:
         if new not in ALLOWED_TRANSITIONS[self.status]:
@@ -253,12 +302,22 @@ class ReadingQueueItem:
         self._move_to(Status.ANNOTATED)
         self.notes = notes.strip()
 
-    def archive(self) -> None:
+    def archive(self, auto: bool = False) -> None:
+        prev = self.status
         self._move_to(Status.ARCHIVED)
+        self.archived_from = prev
+        self.auto_archived = auto
+
+    def restore(self) -> None:
+        if self.status != Status.ARCHIVED:
+            raise InvalidTransitionError("Only archived papers can be restored.")
+        self.status = self.archived_from or Status.DISCOVERED
+        self.archived_from = None
+        self.auto_archived = False
 
 
 SORT_KEYS = {
-    "relevance": lambda i: (-i.score, i.paper.title.lower()),
+    "relevance": lambda i: (i.batch_index, -i.score, i.paper.title.lower()),
     "title": lambda i: i.paper.title.lower(),
     "newest": lambda i: (-(i.paper.published or date.min).toordinal(), i.paper.title.lower()),
     "status": lambda i: (list(Status).index(i.status), i.paper.title.lower()),
@@ -276,6 +335,7 @@ class SearchSession:
     next_offset: int = 0
     exhausted: bool = False
     _items: dict[str, ReadingQueueItem] = field(default_factory=dict)  # by arxiv_id
+    _batch_count: int = 0
 
     def __post_init__(self) -> None:
         if not 1 <= self.batch_size <= MAX_BATCH_SIZE:
@@ -300,13 +360,15 @@ class SearchSession:
             raise BatchLimitExceededError(
                 f"A batch may contain at most {self.batch_size} papers (got {len(papers)}).")
         added = 0
+        batch_idx = self._batch_count
+        self._batch_count += 1
         for paper in papers:
             if paper.arxiv_id in self._items:
                 continue
             score, matched, total = scorer.score(paper, self.query)
-            item = ReadingQueueItem(paper, score, matched, total)
-            if score < self.threshold:
-                item.archive()
+            item = ReadingQueueItem(paper, score, matched, total, batch_index=batch_idx)
+            if total > 0 and score < self.threshold:
+                item.archive(auto=True)
             self._items[paper.arxiv_id] = item
             added += 1
         self.next_offset += self.batch_size
@@ -335,6 +397,11 @@ _ARXIV_ID = re.compile(
     r"(?:arxiv[:\s]*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5}(?:v\d+)?|[a-z\-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)",
     re.IGNORECASE)
 _BARE_NEW_ID = re.compile(r"\b(\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}(?:v\d+)?)\b")
+_BARE_LEGACY_ID = re.compile(
+    r"(?<![./\w-])((?:astro-ph|cond-mat|gr-qc|hep-ex|hep-lat|hep-ph|hep-th|"
+    r"math-ph|nlin|nucl-ex|nucl-th|physics|quant-ph|math|cs|q-bio|q-fin|stat)"
+    r"(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)\b",
+    re.IGNORECASE)
 _QUOTED = re.compile(r"[\"“”'‘’]{1,2}(.{10,300}?)[,.]?[\"“”'‘’]{1,2}")
 _APA_TITLE = re.compile(r"\((?:19|20)\d{2}[a-z]?\)\.?\s+(.+?)(?:\.\s|\?\s|$)")
 _NUMBERED = re.compile(r"^\s*(?:\[\d+\]|\d+[.)])\s+")
@@ -359,7 +426,7 @@ def split_references(text: str) -> list[str]:
 
 def parse_reference(raw: str) -> Reference:
     raw = " ".join(raw.split())
-    match = _ARXIV_ID.search(raw) or _BARE_NEW_ID.search(raw)
+    match = _ARXIV_ID.search(raw) or _BARE_NEW_ID.search(raw) or _BARE_LEGACY_ID.search(raw)
     arxiv_id = match.group(1) if match else None
 
     title = None
@@ -369,11 +436,13 @@ def parse_reference(raw: str) -> Reference:
         title = quoted.group(1)
     elif apa:                                   # APA: Author, A. (2017). Title. Venue.
         title = apa.group(1)
-    else:                                       # fallback: longest sentence-like chunk
+    else:                                       # fallback: longest sentence-like chunk (only if line looks like a citation)
+        has_citation_cue = bool(re.search(r"\b(?:19|20)\d{2}\b|et\s+al\.?|doi|vol\.|pp\.|proc\.|conf\.|journal", raw, re.I))
         chunks = [c.strip() for c in re.split(r"\.\s+", raw) if c.strip()]
-        chunks = [c for c in chunks if not re.search(r"arxiv|doi|http|\b(19|20)\d{2}\b", c, re.I)]
-        if chunks:
-            title = max(chunks, key=lambda c: len(words(c)))
+        if has_citation_cue or len(chunks) >= 2:
+            chunks = [c for c in chunks if not re.search(r"arxiv|doi|http|\b(19|20)\d{2}\b", c, re.I)]
+            if chunks:
+                title = max(chunks, key=lambda c: len(words(c)))
     if title:
         title = title.strip(" ,.;:")
         if len(words(title)) < 2:
@@ -557,6 +626,7 @@ class ReferenceImport:
     resolved: int = 0
     found: list[tuple[Reference, ArxivPaper]] = field(default_factory=list)
     not_found: list[Reference] = field(default_factory=list)
+    unparseable: list[Reference] = field(default_factory=list)
 
     @property
     def remaining(self) -> int:
@@ -591,11 +661,13 @@ class DigestEngine:
 
     # ---- reference list --------------------------------------------------
     def start_reference_import(self, text: str,
-                               batch_size: int = DEFAULT_BATCH_SIZE) -> ReferenceImport:
+                               batch_size: int = DEFAULT_BATCH_SIZE,
+                               topic: str = "") -> ReferenceImport:
         refs = parse_references(text)
         if not refs:
             raise EmptyQueryError("Paste at least one reference.")
-        session = SearchSession(None, "references", batch_size)
+        folder = slugify(topic) if topic.strip() else "references"
+        session = SearchSession(None, folder, batch_size)
         job = ReferenceImport(refs, session)
         self.resolve_next_batch(job)
         return job
@@ -606,13 +678,18 @@ class DigestEngine:
         if job.remaining == 0:
             raise DomainError("All references have been processed.")
         batch = job.references[job.resolved:job.resolved + job.session.batch_size]
-        by_id = {p.base_id: p for p in self.source.get_by_ids(
-            [r.arxiv_id for r in batch if r.arxiv_id])}
+        fetched = self.source.get_by_ids([r.arxiv_id for r in batch if r.arxiv_id])
+        by_exact = {p.arxiv_id.lower(): p for p in fetched}
+        by_base = {p.base_id.lower(): p for p in fetched}
         papers: list[ArxivPaper] = []
         for ref in batch:
+            if not ref.is_searchable:
+                job.unparseable.append(ref)
+                continue
             paper = None
             if ref.arxiv_id:
-                paper = by_id.get(re.sub(r"v\d+$", "", ref.arxiv_id))
+                key = ref.arxiv_id.lower()
+                paper = by_exact.get(key) or by_base.get(re.sub(r"v\d+$", "", key))
             if paper is None and ref.title:
                 candidate = self.source.find_by_title(ref.title)
                 if candidate and title_similarity(candidate.title, ref.title) >= 0.8:
