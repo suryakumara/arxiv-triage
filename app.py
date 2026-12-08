@@ -27,37 +27,33 @@ CATEGORIES = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "cs.RO", "cs.CR", "cs.DC", "cs
 SORTS = {"relevance": "Relevance", "title": "Title (A–Z)", "newest": "Newest", "status": "Status"}
 STATUS_STYLE = {
     Status.DISCOVERED: ("grey-6", "travel_explore"),
-    Status.TRIAGED: ("indigo-5", "check_circle"),
-    Status.DOWNLOADED: ("teal-5", "download_done"),
-    Status.ANNOTATED: ("amber-7", "edit_note"),
-    Status.ARCHIVED: ("brown-5", "inventory_2"),
+    Status.TRIAGED: ("blue-grey-5", "check_circle"),
+    Status.DOWNLOADED: ("teal-7", "download_done"),
+    Status.ANNOTATED: ("grey-7", "edit_note"),
+    Status.ARCHIVED: ("grey-8", "inventory_2"),
 }
 
 CSS = """
 <style>
-  body.body--dark  { background: radial-gradient(1100px 520px at 5% -10%, rgba(99,102,241,.28), transparent),
-                                   radial-gradient(900px 480px at 105% 0%, rgba(236,72,153,.18), transparent), #0b1020; }
-  body.body--light { background: radial-gradient(1100px 520px at 5% -10%, rgba(99,102,241,.14), transparent),
-                                   radial-gradient(900px 480px at 105% 0%, rgba(236,72,153,.10), transparent), #f5f7fb; }
-  .glass { border-radius: 18px !important; backdrop-filter: blur(12px); box-shadow: none !important; }
-  .body--dark  .glass { background: rgba(255,255,255,.045) !important; border: 1px solid rgba(255,255,255,.08); }
-  .body--light .glass { background: rgba(255,255,255,.85) !important; border: 1px solid rgba(15,23,42,.08); }
-  .paper-card { transition: transform .15s ease, border-color .15s ease; }
-  .paper-card:hover { transform: translateY(-2px); border-color: rgba(129,140,248,.65) !important; }
-  .paper-card.selected { border-color: rgba(99,102,241,.9) !important; }
-  .gradient-text { background: linear-gradient(90deg,#818cf8,#f472b6); -webkit-background-clip: text;
-                   background-clip: text; color: transparent; }
-  .muted { opacity: .65; }
+  body.body--dark  { background: #0f1117; }
+  body.body--light { background: #f8fafc; }
+  .glass { border-radius: 12px !important; box-shadow: none !important; }
+  .body--dark  .glass { background: #161922 !important; border: 1px solid rgba(255,255,255,.08); }
+  .body--light .glass { background: #ffffff !important; border: 1px solid rgba(15,23,42,.09); }
+  .paper-card { transition: border-color .15s ease; }
+  .paper-card:hover { border-color: rgba(148,163,184,.5) !important; }
+  .paper-card.selected { border-color: rgba(100,116,139,.85) !important; }
+  .muted { opacity: .62; }
   .q-tab-panels { background: transparent !important; }
   .q-drawer { background: transparent !important; }
-  .q-header { backdrop-filter: blur(10px); }
+  .q-header { backdrop-filter: blur(8px); }
   .marquee { flex: 1; min-width: 0; overflow: hidden; border-radius: 999px; padding: 6px 0;
              mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
-  .body--dark  .marquee { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); }
-  .body--light .marquee { background: rgba(255,255,255,.8);  border: 1px solid rgba(15,23,42,.08); }
+  .body--dark  .marquee { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); }
+  .body--light .marquee { background: rgba(255,255,255,.9);  border: 1px solid rgba(15,23,42,.08); }
   .marquee-track { display: flex; width: max-content; animation: marquee 22s linear infinite; }
   .marquee:hover .marquee-track { animation-play-state: paused; }
-  .marquee-item { white-space: nowrap; padding: 0 2rem; font-size: .85rem; font-weight: 700; }
+  .marquee-item { white-space: nowrap; padding: 0 2rem; font-size: .85rem; font-weight: 600; opacity: .82; }
   @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
   @media (prefers-reduced-motion: reduce) { .marquee-track { animation: none; } }
 </style>
@@ -67,7 +63,7 @@ CSS = """
 @ui.page("/")
 def main_page() -> None:
     ui.add_head_html(CSS)
-    ui.colors(primary="#6366f1", secondary="#ec4899", accent="#22d3ee", positive="#14b8a6")
+    ui.colors(primary="#3b82f6", secondary="#64748b", accent="#64748b", positive="#0d9488")
     dark = ui.dark_mode(True)
 
     engine = DigestEngine(ArxivApiSource(), FileDownloader(DOWNLOAD_ROOT))
@@ -264,9 +260,9 @@ def main_page() -> None:
     with ui.left_drawer(value=None, fixed=True).props("width=290 breakpoint=900").classes("p-3") as drawer:
         with ui.column().classes("glass w-full h-full p-4 gap-4 no-wrap"):
             with ui.row().classes("items-center gap-3 no-wrap"):
-                ui.icon("auto_stories", size="2.2rem").classes("text-indigo-400")
+                ui.icon("auto_stories", size="2rem").classes("muted")
                 with ui.column().classes("gap-0"):
-                    ui.label("arXiv Triage").classes("text-xl font-extrabold gradient-text")
+                    ui.label("arXiv Triage").classes("text-xl font-bold")
                     ui.label("Search · Select · Download").classes("text-xs muted")
 
             @ui.refreshable
@@ -277,7 +273,7 @@ def main_page() -> None:
                         active = state["page"] == key
                         ui.button(label, icon=icon, on_click=lambda k=key: go(k)).props(
                             "flat no-caps align=left").classes(
-                            "w-full rounded-xl " + ("bg-indigo-500/20 text-indigo-300 font-bold" if active else ""))
+                            "w-full rounded-lg " + ("bg-slate-500/15 font-semibold" if active else "muted"))
 
             nav()
 
@@ -286,18 +282,18 @@ def main_page() -> None:
                 sessions = [s for s in (state["search"], state["job"] and state["job"].session) if s]
                 items = [i for s in sessions for i in s.items]
                 count = lambda *st: sum(1 for i in items if i.status in st)
-                tiles = [("Found", len(items), "travel_explore", "text-indigo-300"),
-                         ("Selected", count(Status.TRIAGED), "check_circle", "text-pink-300"),
-                         ("Downloaded", count(Status.DOWNLOADED, Status.ANNOTATED), "download_done", "text-teal-300"),
-                         ("Archived", count(Status.ARCHIVED), "inventory_2", "text-amber-300")]
+                tiles = [("Found", len(items), "travel_explore"),
+                         ("Selected", count(Status.TRIAGED), "check_circle"),
+                         ("Downloaded", count(Status.DOWNLOADED, Status.ANNOTATED), "download_done"),
+                         ("Archived", count(Status.ARCHIVED), "inventory_2")]
                 ui.label("OVERVIEW").classes("text-[10px] tracking-widest muted")
                 with ui.grid(columns=2).classes("w-full gap-2"):
-                    for label, value, icon, color in tiles:
+                    for label, value, icon in tiles:
                         with ui.column().classes("glass p-3 gap-0"):
                             with ui.row().classes("items-center gap-1"):
-                                ui.icon(icon, size="1rem").classes(color)
+                                ui.icon(icon, size="1rem").classes("muted")
                                 ui.label(label).classes("text-[11px] muted")
-                            ui.label(str(value)).classes("text-2xl font-extrabold")
+                            ui.label(str(value)).classes("text-2xl font-bold")
 
             stats()
 
@@ -309,10 +305,10 @@ def main_page() -> None:
             with ui.column().classes("w-full gap-0"):
                 ui.label("Papers per batch (hard limit)").classes("text-xs muted")
                 batch = ui.slider(min=5, max=MAX_BATCH_SIZE, step=5, value=DEFAULT_BATCH_SIZE).props(
-                    "label color=secondary markers")
+                    "label markers")
             with ui.column().classes("w-full gap-0"):
                 ui.label("Relevance threshold (auto-archive below)").classes("text-xs muted")
-                threshold = ui.slider(min=0, max=1, step=0.05, value=0).props("label color=accent")
+                threshold = ui.slider(min=0, max=1, step=0.05, value=0).props("label")
             ui.space()
             save_switch = ui.switch("Also save PDFs to my computer", value=BROWSER_DOWNLOADS) \
                 .tooltip("After downloading, your browser receives the PDF (or a ZIP of several)")
@@ -321,19 +317,19 @@ def main_page() -> None:
                 ui.label(f"Server folder: {DOWNLOAD_ROOT}").classes("text-[10px] muted break-all")
             with ui.column().classes("glass w-full p-3 gap-1"):
                 with ui.row().classes("items-center gap-1"):
-                    ui.icon("groups", size="1rem").classes("text-indigo-300")
+                    ui.icon("groups", size="1rem").classes("muted")
                     ui.label("MADE BY GROUP 4").classes("text-[10px] tracking-widest muted")
                 ui.label(", ".join(AUTHORS)).classes("text-xs")
                 ui.label(COURSE).classes("text-[10px] muted")
 
     with ui.header().classes("bg-transparent items-center px-6 pt-4 pb-2 gap-2"):
         ui.button(icon="menu", on_click=lambda: drawer.run_method("toggle")).props("flat round").classes("text-inherit")
-        page_title = ui.label("Search").classes("text-2xl font-extrabold")
+        page_title = ui.label("Search").classes("text-2xl font-bold")
         credit = f"arXiv Triage  ·  {COURSE}  ·  Made by Group 4: {' · '.join(AUTHORS)}"
         with ui.element("div").classes("marquee ml-4"):
             with ui.element("div").classes("marquee-track"):
                 for _ in range(4):   # two identical halves -> seamless loop at -50%
-                    ui.label(credit).classes("marquee-item gradient-text")
+                    ui.label(credit).classes("marquee-item")
 
     # ------------------------------------------------------------------ paper card
     def paper_card(item: ReadingQueueItem, session: SearchSession) -> None:
@@ -346,24 +342,24 @@ def main_page() -> None:
                             on_change=lambda e, i=item: toggle_select(i, e.value)).props(
                     "" if selectable else "disable").tooltip("Select for download")
                 with ui.circular_progress(value=item.score, min=0, max=1, show_value=False,
-                                          size="44px", color="secondary").props("thickness=0.18 track-color=grey-8"):
-                    ui.label(f"{round(item.score * 100)}").classes("text-xs font-bold")
+                                          size="44px", color="secondary").props("thickness=0.14 track-color=grey-8"):
+                    ui.label(f"{round(item.score * 100)}").classes("text-xs font-semibold")
                 with ui.column().classes("flex-1 gap-1 min-w-[12rem]"):
                     ui.link(p.title, p.abs_url, new_tab=True).classes(
-                        "text-base font-semibold no-underline text-inherit hover:text-indigo-400")
+                        "text-base font-semibold no-underline text-inherit hover:opacity-80")
                     meta = ", ".join(p.authors[:3]) + (" et al." if len(p.authors) > 3 else "")
                     if p.published:
                         meta += f" · {p.published:%d %b %Y}"
                     ui.label(f"{meta} · arXiv:{p.arxiv_id}").classes("text-xs muted")
                     with ui.row().classes("gap-1 items-center"):
-                        ui.chip(item.status.value, icon=icon, color=color, text_color="white").props("dense square")
+                        ui.chip(item.status.value, icon=icon, color=color).props("dense outline")
                         if item.total_words:
                             ui.chip(f"{item.matched_words}/{item.total_words} words", color="transparent").props(
                                 "dense outline")
                         for c in p.categories[:3]:
                             ui.chip(c, color="transparent").props("dense outline")
                         if p.metadata_verified:
-                            ui.chip("metadata ✓", color="positive", text_color="white").props("dense square")
+                            ui.chip("metadata ✓", color="positive").props("dense outline")
                     if item.notes:
                         ui.label(f"📝 {item.notes}").classes("text-sm")
                     if item.file_path:
@@ -394,8 +390,7 @@ def main_page() -> None:
             if can_more:
                 ui.button(more_label, icon="expand_more", on_click=lambda: more_action()).props("outline no-caps")
             ui.button(f"Download selected ({sel}/{session.batch_size})", icon="download",
-                      on_click=lambda: download(session)).props("unelevated no-caps").classes(
-                "bg-gradient-to-r from-indigo-500 to-pink-500 text-white").set_enabled(sel > 0)
+                      on_click=lambda: download(session)).props("unelevated no-caps color=primary").set_enabled(sel > 0)
 
     # ------------------------------------------------------------------ layout
     with ui.column().classes("w-full max-w-6xl mx-auto px-6 pb-10 gap-4"):
@@ -417,8 +412,7 @@ def main_page() -> None:
                     with ui.row().classes("w-full items-end gap-6 mt-2"):
                         ui.space()
                         search_btn = ui.button("Search arXiv", icon="travel_explore", on_click=do_search).props(
-                            "unelevated no-caps size=lg").classes(
-                            "bg-gradient-to-r from-indigo-500 to-pink-500 text-white")
+                            "unelevated no-caps size=lg color=primary")
                     title_input.on("keydown.enter", do_search)
 
                 @ui.refreshable
@@ -459,7 +453,7 @@ def main_page() -> None:
                                   on_click=lambda: ref_text.set_value(SAMPLE_REFERENCES)).props("flat no-caps")
                         ui.space()
                         import_btn = ui.button("Find on arXiv", icon="find_in_page", on_click=import_refs).props(
-                            "unelevated no-caps").classes("bg-gradient-to-r from-indigo-500 to-pink-500 text-white")
+                            "unelevated no-caps color=primary")
 
                 @ui.refreshable
                 def references() -> None:
@@ -467,7 +461,7 @@ def main_page() -> None:
                     if job is None:
                         return
                     with ui.row().classes("w-full items-baseline gap-2"):
-                        ui.label(f"{len(job.found)} found").classes("text-lg font-bold text-teal-400")
+                        ui.label(f"{len(job.found)} found").classes("text-lg font-bold")
                         ui.label(f"· {len(job.not_found)} not on arXiv · {job.remaining} still to process") \
                             .classes("muted")
                     toolbar(job.session, f"Process next {job.session.batch_size}",
@@ -478,7 +472,7 @@ def main_page() -> None:
                         with ui.expansion(f"Not found on arXiv ({len(job.not_found)})", icon="help_outline") \
                                 .classes("glass w-full"):
                             for ref in job.not_found:
-                                ui.label(ref.raw).classes("text-sm py-1 border-b border-white/10")
+                                ui.label(ref.raw).classes("text-sm py-1 border-b border-slate-500/15")
 
                 references()
 
@@ -517,9 +511,9 @@ def main_page() -> None:
                                 with ui.row().classes("items-center gap-1"):
                                     ui.icon(icon, color=color)
                                     ui.label(status.value.title()).classes("font-bold text-sm")
-                                    ui.badge(str(len(items)), color=color)
+                                    ui.badge(str(len(items)), color=color).props("outline")
                                 for item in items:
-                                    ui.label(item.paper.title).classes("text-xs py-1 border-b border-white/10")
+                                    ui.label(item.paper.title).classes("text-xs py-1 border-b border-slate-500/15")
 
                 library()
 
